@@ -77,6 +77,9 @@ Daniela
 Lisandro
 Alicia
 Belén</textarea>
+      <p class="muted" style="margin-top:16px">Parejas que no pueden tocarse entre sí (una por línea, separadas por guion). Se aplica en ambos sentidos.</p>
+      <textarea id="excl" style="min-height:70px">Roberto - Faviana
+Daniela - Lisandro</textarea>
       <p id="setup-err" class="err hidden"></p>
       <p><button id="btn-draw" class="full">Realizar sorteo</button></p>
     </div>
@@ -89,7 +92,7 @@ Belén</textarea>
       <p class="row">
         <button id="btn-reset" class="secondary">Hacer un sorteo nuevo</button>
       </p>
-      <p class="muted">Los links quedan guardados en este navegador por si cierra la pestaña. Un sorteo nuevo cambia todas las asignaciones, así que habría que reenviar los 6 links.</p>
+      <p class="muted">Los links quedan guardados en este navegador por si cierra la pestaña. Un sorteo nuevo cambia todas las asignaciones, así que habría que reenviar todos los links.</p>
     </div>
   </section>
 
@@ -116,12 +119,14 @@ Belén</textarea>
   }
 
   // permutación al azar sin puntos fijos (nadie se saca a sí mismo), uniforme entre todas las válidas
-  function derangement(n){
-    while (true){
+  // forbidden: Set de "i>j" que no se permiten. Devuelve null si no hay combinación posible.
+  function derangement(n, forbidden){
+    for (let t = 0; t < 200000; t++){
       const p = [...Array(n).keys()];
       for (let i = n - 1; i > 0; i--){ const j = randInt(i + 1); [p[i], p[j]] = [p[j], p[i]]; }
-      if (p.every((v, i) => v !== i)) return p;
+      if (p.every((v, i) => v !== i && !forbidden.has(i + ">" + v))) return p;
     }
+    return null;
   }
 
   function padName(name){
@@ -215,9 +220,19 @@ Belén</textarea>
       if (names.length < 3){ err.textContent = "Se necesitan al menos 3 personas."; err.classList.remove("hidden"); return; }
       if (new Set(lower).size !== names.length){ err.textContent = "Hay nombres repetidos."; err.classList.remove("hidden"); return; }
       if (names.some(n => enc.encode(n).length > PAD)){ err.textContent = "Algún nombre es demasiado largo."; err.classList.remove("hidden"); return; }
+      const fail = m => { err.textContent = m; err.classList.remove("hidden"); };
+      const forbidden = new Set();
+      for (const line of $("excl").value.split("\n").map(s => s.trim()).filter(Boolean)){
+        const parts = line.split(/\s*[-–—,]\s*/).filter(Boolean);
+        if (parts.length !== 2) return fail(`Restricción mal escrita: "${line}". Use el formato Nombre - Nombre.`);
+        const [a, b] = parts.map(x => lower.indexOf(x.toLocaleLowerCase("es")));
+        if (a < 0 || b < 0) return fail(`En "${line}" hay un nombre que no está en la lista.`);
+        forbidden.add(a + ">" + b); forbidden.add(b + ">" + a);
+      }
       $("btn-draw").disabled = true;
       try {
-        const perm = derangement(names.length);
+        const perm = derangement(names.length, forbidden);
+        if (!perm) return fail("Con esas restricciones no hay ninguna combinación posible.");
         const ABC = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
         const drawId = Array.from({ length: 5 }, () => ABC[randInt(ABC.length)]).join("");
         const links = [];
