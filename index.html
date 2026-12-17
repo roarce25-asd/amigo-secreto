@@ -1,0 +1,249 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Amigo Secreto</title>
+<style>
+  :root{
+    --bg:#f6f1ea; --card:#fffdf9; --ink:#2b2420; --muted:#7a6d63;
+    --accent:#b3261e; --accent-2:#1f6b4f; --line:#e6dccf;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;min-height:100vh;background:var(--bg);color:var(--ink);
+    font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+    display:flex;justify-content:center;padding:32px 16px}
+  main{width:100%;max-width:520px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:16px;
+    padding:28px 24px;box-shadow:0 8px 24px rgba(60,40,20,.06)}
+  h1{font-size:1.6rem;margin:0 0 4px}
+  h2{font-size:1.15rem;margin:0 0 8px}
+  p{margin:8px 0}
+  .muted{color:var(--muted);font-size:.92rem}
+  .gift{font-size:2.6rem;line-height:1}
+  textarea{width:100%;min-height:150px;padding:12px;border:1px solid var(--line);
+    border-radius:10px;font:inherit;background:#fff;resize:vertical}
+  button,.btn{appearance:none;border:0;border-radius:10px;padding:12px 18px;
+    font:600 1rem system-ui,sans-serif;cursor:pointer;background:var(--accent);color:#fff;
+    text-decoration:none;display:inline-block;text-align:center}
+  button.secondary,.btn.secondary{background:transparent;color:var(--ink);border:1px solid var(--line)}
+  button.green,.btn.green{background:var(--accent-2)}
+  button:disabled{opacity:.5;cursor:default}
+  .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  .full{width:100%}
+  ul.links{list-style:none;padding:0;margin:16px 0}
+  ul.links li{border:1px solid var(--line);border-radius:12px;padding:12px 14px;margin-bottom:10px;background:#fff}
+  ul.links .name{font-weight:600}
+  ul.links .row{margin-top:8px}
+  ul.links button,ul.links .btn{padding:8px 12px;font-size:.9rem}
+  .tag{display:inline-block;font:600 .75rem ui-monospace,monospace;background:#efe6da;
+    color:var(--muted);padding:2px 8px;border-radius:999px}
+  .result{font-size:2.2rem;font-weight:700;color:var(--accent);margin:8px 0 4px}
+  .warn{background:#fff4e5;border:1px solid #f3d6a8;border-radius:10px;padding:10px 12px;font-size:.92rem}
+  .err{color:var(--accent)}
+  .hidden{display:none}
+  footer{margin-top:16px;text-align:center}
+</style>
+</head>
+<body>
+<main>
+
+  <!-- ===== Vista del participante (link personal) ===== -->
+  <section id="view-reveal" class="card hidden">
+    <div class="gift">🎁</div>
+    <h1 id="hello">Hola</h1>
+    <p id="reveal-intro">Este link es personal. Si no eres <strong id="who"></strong>, ciérralo sin mirar.</p>
+    <div id="reveal-box" class="hidden">
+      <p class="muted">Tu amigo secreto es:</p>
+      <div class="result" id="target"></div>
+      <p class="muted">Guárdalo en secreto 🤫</p>
+    </div>
+    <p><button id="btn-reveal" class="full">Ver a quién me tocó</button></p>
+    <p class="muted">Sorteo <span class="tag" id="draw-id-r"></span> · compara este código con el resto para confirmar que todos tienen links del mismo sorteo.</p>
+    <p id="reveal-err" class="err hidden"></p>
+  </section>
+
+  <!-- ===== Vista del organizador ===== -->
+  <section id="view-organizer" class="card hidden">
+    <div class="gift">🎄</div>
+    <h1>Amigo Secreto</h1>
+
+    <div id="setup">
+      <p class="muted">Un nombre por línea. Al sortear, la página genera un link personal para cada persona. Ni usted ni nadie más ve las asignaciones: cada link revela únicamente el resultado de su dueño.</p>
+      <textarea id="names">Roberto
+Faviana
+Daniela
+Lisandro
+Alicia
+Belén</textarea>
+      <p id="setup-err" class="err hidden"></p>
+      <p><button id="btn-draw" class="full">Realizar sorteo</button></p>
+    </div>
+
+    <div id="links-box" class="hidden">
+      <h2>Links listos</h2>
+      <p class="muted">Sorteo <span class="tag" id="draw-id-o"></span></p>
+      <div class="warn">Envíe a cada persona <strong>solo su link</strong>. No abra los links ajenos: al abrirlos se revela el resultado.</div>
+      <ul class="links" id="links"></ul>
+      <p class="row">
+        <button id="btn-reset" class="secondary">Hacer un sorteo nuevo</button>
+      </p>
+      <p class="muted">Los links quedan guardados en este navegador por si cierra la pestaña. Un sorteo nuevo cambia todas las asignaciones, así que habría que reenviar los 6 links.</p>
+    </div>
+  </section>
+
+  <footer class="muted">Todo se calcula en el navegador; no se envía nada a ningún servidor.</footer>
+</main>
+
+<script>
+(() => {
+  const STORE_KEY = "amigoSecreto.organizer.v1";
+  const PAD = 32; // los nombres se rellenan a largo fijo para que el largo del link no delate nada
+  const enc = new TextEncoder(), dec = new TextDecoder();
+  const $ = id => document.getElementById(id);
+
+  // ---------- utilidades ----------
+  const b64u = bytes => btoa(String.fromCharCode(...bytes)).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");
+  const unb64u = s => { s = s.replace(/-/g,"+").replace(/_/g,"/"); while (s.length % 4) s += "="; return Uint8Array.from(atob(s), c => c.charCodeAt(0)); };
+  const rand = n => crypto.getRandomValues(new Uint8Array(n));
+
+  // entero aleatorio uniforme en [0, max) sin sesgo de módulo
+  function randInt(max){
+    const lim = Math.floor(0x100000000 / max) * max, buf = new Uint32Array(1);
+    do crypto.getRandomValues(buf); while (buf[0] >= lim);
+    return buf[0] % max;
+  }
+
+  // permutación al azar sin puntos fijos (nadie se saca a sí mismo), uniforme entre todas las válidas
+  function derangement(n){
+    while (true){
+      const p = [...Array(n).keys()];
+      for (let i = n - 1; i > 0; i--){ const j = randInt(i + 1); [p[i], p[j]] = [p[j], p[i]]; }
+      if (p.every((v, i) => v !== i)) return p;
+    }
+  }
+
+  function padName(name){
+    const b = enc.encode(name);
+    if (b.length > PAD) throw new Error("Nombre demasiado largo: " + name);
+    const out = new Uint8Array(PAD); out.set(b); return out;
+  }
+
+  async function encryptFor(giver, target, drawId){
+    const keyRaw = rand(16), iv = rand(12);
+    const key = await crypto.subtle.importKey("raw", keyRaw, "AES-GCM", false, ["encrypt"]);
+    const ct = new Uint8Array(await crypto.subtle.encrypt(
+      { name: "AES-GCM", iv, additionalData: enc.encode(drawId + "|" + giver) }, key, padName(target)));
+    const payload = { v: 1, s: drawId, g: giver, d: b64u(new Uint8Array([...keyRaw, ...iv, ...ct])) };
+    return b64u(enc.encode(JSON.stringify(payload)));
+  }
+
+  async function decryptLink(frag){
+    const p = JSON.parse(dec.decode(unb64u(frag)));
+    const raw = unb64u(p.d);
+    const key = await crypto.subtle.importKey("raw", raw.slice(0, 16), "AES-GCM", false, ["decrypt"]);
+    const pt = new Uint8Array(await crypto.subtle.decrypt(
+      { name: "AES-GCM", iv: raw.slice(16, 28), additionalData: enc.encode(p.s + "|" + p.g) }, key, raw.slice(28)));
+    let end = pt.indexOf(0); if (end < 0) end = pt.length;
+    return { giver: p.g, drawId: p.s, target: dec.decode(pt.slice(0, end)) };
+  }
+
+  const baseUrl = () => location.origin + location.pathname;
+
+  // ---------- vista participante ----------
+  async function showReveal(frag){
+    $("view-reveal").classList.remove("hidden");
+    let p;
+    try { p = JSON.parse(dec.decode(unb64u(frag))); }
+    catch { $("hello").textContent = "Link inválido"; $("reveal-intro").textContent = "El link parece incompleto. Pide que te lo reenvíen."; $("btn-reveal").classList.add("hidden"); return; }
+    $("hello").textContent = "Hola, " + p.g;
+    $("who").textContent = p.g;
+    $("draw-id-r").textContent = p.s;
+    document.title = "Amigo Secreto · " + p.g;
+    $("btn-reveal").onclick = async () => {
+      try {
+        const r = await decryptLink(frag);
+        $("target").textContent = r.target;
+        $("reveal-box").classList.remove("hidden");
+        $("reveal-intro").classList.add("hidden");
+        $("btn-reveal").classList.add("hidden");
+      } catch {
+        $("reveal-err").textContent = "No se pudo leer el link. Pide que te lo reenvíen completo.";
+        $("reveal-err").classList.remove("hidden");
+      }
+    };
+  }
+
+  // ---------- vista organizador ----------
+  function renderLinks(state){
+    $("setup").classList.add("hidden");
+    $("links-box").classList.remove("hidden");
+    $("draw-id-o").textContent = state.drawId;
+    const ul = $("links"); ul.innerHTML = "";
+    for (const { giver, url } of state.links){
+      const li = document.createElement("li");
+      const msg = `Hola ${giver}! 🎁 Este es tu link personal del Amigo Secreto (sorteo ${state.drawId}). Ábrelo tú y nadie más: ${url}`;
+      li.innerHTML = `<div class="name"></div>
+        <div class="row">
+          <button class="copy secondary">Copiar link</button>
+          <a class="btn green wa" target="_blank" rel="noopener">Enviar por WhatsApp</a>
+        </div>`;
+      li.querySelector(".name").textContent = giver;
+      li.querySelector(".wa").href = "https://wa.me/?text=" + encodeURIComponent(msg);
+      const btn = li.querySelector(".copy");
+      btn.onclick = async () => {
+        try { await navigator.clipboard.writeText(msg); }
+        catch { prompt("Copie el mensaje:", msg); }
+        btn.textContent = "Copiado ✓";
+        setTimeout(() => btn.textContent = "Copiar link", 1800);
+      };
+      ul.appendChild(li);
+    }
+  }
+
+  function showOrganizer(){
+    $("view-organizer").classList.remove("hidden");
+    let saved = null;
+    try { saved = JSON.parse(localStorage.getItem(STORE_KEY)); } catch {}
+    if (saved && saved.links) renderLinks(saved);
+
+    $("btn-draw").onclick = async () => {
+      const err = $("setup-err"); err.classList.add("hidden");
+      const names = $("names").value.split("\n").map(s => s.trim()).filter(Boolean);
+      const lower = names.map(n => n.toLocaleLowerCase("es"));
+      if (names.length < 3){ err.textContent = "Se necesitan al menos 3 personas."; err.classList.remove("hidden"); return; }
+      if (new Set(lower).size !== names.length){ err.textContent = "Hay nombres repetidos."; err.classList.remove("hidden"); return; }
+      if (names.some(n => enc.encode(n).length > PAD)){ err.textContent = "Algún nombre es demasiado largo."; err.classList.remove("hidden"); return; }
+      $("btn-draw").disabled = true;
+      try {
+        const perm = derangement(names.length);
+        const ABC = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+        const drawId = Array.from({ length: 5 }, () => ABC[randInt(ABC.length)]).join("");
+        const links = [];
+        for (let i = 0; i < names.length; i++){
+          const frag = await encryptFor(names[i], names[perm[i]], drawId);
+          links.push({ giver: names[i], url: baseUrl() + "#" + frag });
+        }
+        // la permutación no se guarda en ninguna parte: solo los links cifrados
+        const state = { drawId, links };
+        try { localStorage.setItem(STORE_KEY, JSON.stringify(state)); } catch {}
+        renderLinks(state);
+      } finally { $("btn-draw").disabled = false; }
+    };
+
+    $("btn-reset").onclick = () => {
+      if (!confirm("¿Hacer un sorteo nuevo? Los links anteriores quedarán obsoletos y habrá que reenviar todos.")) return;
+      try { localStorage.removeItem(STORE_KEY); } catch {}
+      $("links-box").classList.add("hidden");
+      $("setup").classList.remove("hidden");
+    };
+  }
+
+  const frag = location.hash.slice(1);
+  if (frag) showReveal(frag); else showOrganizer();
+  window.addEventListener("hashchange", () => location.reload());
+})();
+</script>
+</body>
+</html>
